@@ -686,6 +686,18 @@ export function collectAdHocSkillDirs(
   return result;
 }
 
+/**
+ * Derive `skillMode` from a single ad-hoc @-mention skill when no project
+ * skill is active. Returns `undefined` for multi-skill or empty cases.
+ */
+export function resolveAdHocSkillMode(
+  resolved: Array<{ id: string; dir: string }>,
+  allSkills: SkillInfo[],
+): string | undefined {
+  if (resolved.length !== 1) return undefined;
+  return findSkillById(allSkills, resolved[0].id)?.mode;
+}
+
 export function resolveChatExtraAllowedDirs({
   agentId,
   skillsDir,
@@ -3234,6 +3246,10 @@ export async function startServer({
           skillName = resolved.length === 1
             ? findSkillById(allSkills, resolved[0].id)?.name ?? null
             : 'composed';
+        }
+        // When no project skill is active, propagate the single ad-hoc skill's mode
+        if (!skillMode) {
+          skillMode = resolveAdHocSkillMode(resolved, allSkills);
         }
       }
     }

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findSkillById, listSkills, type SkillInfo } from '../src/skills.js';
 import {
   collectAdHocSkillDirs,
+  resolveAdHocSkillMode,
   resolveChatExtraAllowedDirs,
 } from '../src/server.js';
 
@@ -20,13 +21,14 @@ function writeSkillWithSideFiles(
   root: string,
   folder: string,
   body: string,
+  mode = 'prototype',
 ): string {
   const dir = path.join(root, folder);
   mkdirSync(path.join(dir, 'assets'), { recursive: true });
   mkdirSync(path.join(dir, 'references'), { recursive: true });
   writeFileSync(
     path.join(dir, 'SKILL.md'),
-    `---\nname: ${folder}\ndescription: test skill\nmode: prototype\n---\n\n${body}`,
+    `---\nname: ${folder}\ndescription: test skill\nmode: ${mode}\n---\n\n${body}`,
     'utf8',
   );
   writeFileSync(
@@ -46,6 +48,7 @@ beforeAll(async () => {
   skillsRoot = mkdtempSync(path.join(tmpdir(), 'od-skillids-sidefiles-'));
   writeSkillWithSideFiles(skillsRoot, 'faq-page', '## FAQ Page workflow');
   writeSkillWithSideFiles(skillsRoot, 'web-search', '## Web Search workflow');
+  writeSkillWithSideFiles(skillsRoot, 'image-gen', '## Image Gen workflow', 'image');
 });
 
 afterAll(() => {
@@ -198,6 +201,39 @@ describe('collectAdHocSkillDirs', () => {
     );
     expect(result).toHaveLength(1);
     expect(result[0]!.id).toBe('faq-page');
+  });
+});
+
+// Regression: when no project skill is active, a single ad-hoc @-mention
+// skill's mode must be propagated to skillMode so that composeDaemonSystemPrompt
+// passes it to composeSystemPrompt (deck framework injection, isMediaSurface, etc.).
+describe('resolveAdHocSkillMode', () => {
+  it('returns mode for a single ad-hoc skill with no project skill', async () => {
+    const allSkills = await listSkills(skillsRoot);
+    const resolved = collectAdHocSkillDirs(['image-gen'], null, allSkills);
+    expect(resolved).toHaveLength(1);
+
+    const mode = resolveAdHocSkillMode(resolved, allSkills);
+    expect(mode).toBe('image');
+  });
+
+  it('returns undefined for multiple ad-hoc skills', async () => {
+    const allSkills = await listSkills(skillsRoot);
+    const resolved = collectAdHocSkillDirs(
+      ['faq-page', 'image-gen'],
+      null,
+      allSkills,
+    );
+    expect(resolved).toHaveLength(2);
+
+    const mode = resolveAdHocSkillMode(resolved, allSkills);
+    expect(mode).toBeUndefined();
+  });
+
+  it('returns undefined for empty resolved list', async () => {
+    const allSkills = await listSkills(skillsRoot);
+    const mode = resolveAdHocSkillMode([], allSkills);
+    expect(mode).toBeUndefined();
   });
 });
 
